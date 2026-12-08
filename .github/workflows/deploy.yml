@@ -1,0 +1,53 @@
+name: Deploy
+
+# Só manual: publicar a release não implanta. O laboratório se atualiza pelo painel
+# (Servidor → Atualizar o laboratório), porque a rede dele não entrega jobs ao runner
+# e a execução ficava presa na fila.
+on:
+  # Implanta uma tag já publicada. Para voltar uma versão, informe a anterior.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag a implantar (ex.: v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Um deploy por vez. Não cancela o que está rodando: cancelar no meio do swap
+# deixaria o serviço sem container; o novo deploy espera na fila.
+concurrency:
+  group: deploy-lab
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Implantar ${{ inputs.tag }}
+    runs-on: [self-hosted, lab-carga]
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      packages: read
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+          clean: true
+      - name: Entrar no ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ATOR: ${{ github.actor }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$ATOR" --password-stdin
+      - name: Implantar
+        env:
+          # Relatos do painel viram issues. Segredo do repositório; vazio mantém o .env do servidor.
+          LAB_GITHUB_TOKEN: ${{ secrets.LAB_GITHUB_TOKEN }}
+          LAB_GITHUB_REPO: ${{ github.repository }}
+        run: scripts/deploy.sh "$TAG"
+      - name: Sair do ghcr.io
+        if: always()
+        run: docker logout ghcr.io || true

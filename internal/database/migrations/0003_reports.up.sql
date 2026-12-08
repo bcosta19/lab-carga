@@ -1,0 +1,2 @@
+CREATE TABLE relatos (id INTEGER PRIMARY KEY, usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL, autor TEXT NOT NULL, tipo TEXT NOT NULL CHECK (tipo IN ('problema','melhoria','duvida')), titulo TEXT NOT NULL, descricao TEXT NOT NULL, etiquetas TEXT NOT NULL DEFAULT '[]', anexos TEXT NOT NULL DEFAULT '[]', issue_numero INTEGER NOT NULL DEFAULT 0, issue_url TEXT NOT NULL DEFAULT '', erro TEXT NOT NULL DEFAULT '', criado_em TEXT NOT NULL, enviado_em TEXT);
+CREATE INDEX relatos_usuario ON relatos(usuario_id, criado_em);

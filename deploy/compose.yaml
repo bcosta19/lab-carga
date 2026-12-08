@@ -1,0 +1,36 @@
+# Serviço do laboratório no host. Não é um compose genérico: o painel sobe os
+# containers de teste pelo socket do host, então usa a rede e os caminhos do host.
+# O deploy.sh copia este arquivo para a raiz e grava LAB_CARGA_TAG no .env.
+name: lab-carga
+
+services:
+  lab-carga:
+    image: ghcr.io/bcosta19/lab-carga:${LAB_CARGA_TAG:?defina LAB_CARGA_TAG no .env}
+    container_name: lab-carga
+    command: ["painel", "-endereco", ":8090", "-ssh", ":2222"]
+    restart: unless-stopped
+    # Tempo para o painel encerrar antes do SIGKILL; o deploy só troca a imagem com a fila drenada.
+    stop_grace_period: 5m
+    network_mode: host
+    # Não-root: o dono de dados/ é o mesmo usuário que roda o runner.
+    user: "${LAB_UID:?defina LAB_UID no .env}:${LAB_GID:?defina LAB_GID no .env}"
+    group_add:
+      - "${DOCKER_GID:?defina DOCKER_GID no .env}"
+    # O painel e o sistema ficam nos núcleos reservados; os testes usam os demais.
+    cpuset: "${LAB_CPUS_SISTEMA:-0-1}"
+    environment:
+      LAB_RAIZ: ${LAB_RAIZ:-/srv/lab-carga}
+      # HOME dentro da raiz: o git/ssh (chave de deploy) e o cliente docker gravam aqui.
+      HOME: ${LAB_RAIZ:-/srv/lab-carga}/dados/home
+      # Relatos do painel viram issues: token com permissão de Issues e Contents (escrita) no repositório.
+      LAB_GITHUB_TOKEN: ${LAB_GITHUB_TOKEN:-}
+      LAB_GITHUB_REPO: ${LAB_GITHUB_REPO:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Mesmo caminho dentro e fora: os binds dos containers de teste são resolvidos pelo host.
+      - ${LAB_RAIZ:-/srv/lab-carga}:${LAB_RAIZ:-/srv/lab-carga}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

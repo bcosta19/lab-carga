@@ -1,0 +1,19 @@
+# Contexto mínimo da imagem: o que o build não usa fica fora (cache e segredos).
+.git
+.github
+.agents
+.ai-memory.toml
+.gitignore
+dados
+docs
+deploy
+exemplos
+scripts
+construir.sh
+RELEASING.md
+CONTRIBUTING.md
+README.md
+/lab-carga
+*.log
+web/node_modules
+web/dist

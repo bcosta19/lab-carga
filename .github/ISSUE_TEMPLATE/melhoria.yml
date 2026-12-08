@@ -1,0 +1,28 @@
+name: Proposta de melhoria
+description: Sugira uma funcionalidade ou ajuste.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: descricao
+    attributes:
+      label: Descrição
+      description: Qual problema a proposta resolve e como você imagina a solução?
+    validations:
+      required: true
+  - type: dropdown
+    id: areas
+    attributes:
+      label: Áreas
+      multiple: true
+      options:
+        - Painel
+        - Execução de testes
+        - Relatórios
+        - Ambiente Docker
+        - Projetos e repositórios
+        - Documentação
+  - type: textarea
+    id: anexos
+    attributes:
+      label: Anexos
+      description: Arraste prints ou fotos para cá.

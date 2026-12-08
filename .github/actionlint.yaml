@@ -1,0 +1,4 @@
+self-hosted-runner:
+  # Label do runner de produção (scripts/instalar-runner.sh).
+  labels:
+    - lab-carga

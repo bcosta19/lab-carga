@@ -1,0 +1,16 @@
+[Unit]
+Description=lab-carga: painel e fila de testes de carga
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/lab-carga
+ExecStart=%h/lab-carga/lab-carga painel -raiz %h/lab-carga -endereco :8090
+# Variáveis opcionais ficam fora do unit (permissão 0600).
+EnvironmentFile=-%h/lab-carga/lab-carga.env
+Restart=on-failure
+# Tempo para o painel terminar o que está rodando antes do SIGKILL.
+TimeoutStopSec=300
+
+[Install]
+WantedBy=default.target

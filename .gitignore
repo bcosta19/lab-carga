@@ -1,0 +1,7 @@
+/lab-carga
+/dados/
+/painel.log
+/web/node_modules/
+# Build do painel (embutido pelo Go); o .gitkeep deixa o Go compilar sem ele.
+/web/dist/*
+!/web/dist/.gitkeep

@@ -1,0 +1,13 @@
+CREATE TABLE usuarios (id INTEGER PRIMARY KEY, login TEXT NOT NULL UNIQUE COLLATE NOCASE, nome TEXT NOT NULL, senha_hash TEXT NOT NULL, papel TEXT NOT NULL CHECK (papel IN ('admin','dev')), ativo INTEGER NOT NULL DEFAULT 1, criado_em TEXT NOT NULL, atualizado_em TEXT NOT NULL);
+CREATE TABLE sessoes (token_hash TEXT PRIMARY KEY, usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE, criada_em TEXT NOT NULL, expira_em TEXT NOT NULL, ultimo_uso TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '', agente TEXT NOT NULL DEFAULT '');
+CREATE INDEX sessoes_usuario ON sessoes(usuario_id);
+CREATE TABLE chaves_ssh (id INTEGER PRIMARY KEY, usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE, nome TEXT NOT NULL, chave TEXT NOT NULL, impressao TEXT NOT NULL UNIQUE, criada_em TEXT NOT NULL);
+CREATE TABLE projetos (id TEXT PRIMARY KEY, dados TEXT NOT NULL, criado_em TEXT NOT NULL, atualizado_em TEXT NOT NULL);
+CREATE TABLE envios (id TEXT PRIMARY KEY, projeto TEXT NOT NULL DEFAULT '', commit_sha TEXT NOT NULL DEFAULT '', dados TEXT NOT NULL, criado_em TEXT NOT NULL);
+CREATE INDEX envios_commit ON envios(projeto, commit_sha);
+CREATE TABLE execucoes (id TEXT PRIMARY KEY, envio TEXT NOT NULL, projeto TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '', commit_sha TEXT NOT NULL DEFAULT '', usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL, status TEXT NOT NULL, condicao TEXT NOT NULL DEFAULT '', dados TEXT NOT NULL, criada_em TEXT NOT NULL, terminada_em TEXT);
+CREATE INDEX execucoes_status ON execucoes(status, criada_em);
+CREATE INDEX execucoes_condicao ON execucoes(projeto, condicao, criada_em);
+CREATE TABLE relatorios (execucao TEXT PRIMARY KEY REFERENCES execucoes(id) ON DELETE CASCADE, dados TEXT NOT NULL);
+CREATE TABLE referencias (projeto TEXT NOT NULL, condicao TEXT NOT NULL, execucao TEXT NOT NULL REFERENCES execucoes(id) ON DELETE CASCADE, definida_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL, definida_em TEXT NOT NULL, PRIMARY KEY (projeto, condicao));
+CREATE TABLE backups (id INTEGER PRIMARY KEY, arquivo TEXT NOT NULL, tamanho INTEGER NOT NULL DEFAULT 0, motivo TEXT NOT NULL, ok INTEGER NOT NULL, erro TEXT NOT NULL DEFAULT '', feito_em TEXT NOT NULL);

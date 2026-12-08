@@ -1,0 +1,178 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Teste do fluxo sem publicar: constrói imagem e binários, não envia nem cria rascunho.
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão a empacotar (ex.: 0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validar:
+    name: Validar versão
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: versao
+        env:
+          ENTRADA: ${{ github.event_name == 'push' && github.ref_name || inputs.versao }}
+        run: |
+          versao=${ENTRADA#v}
+          if ! [[ $versao =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::versão inválida: $ENTRADA (use X.Y.Z)"
+            exit 1
+          fi
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+      # Só se publica tag que já está na main: nada de release a partir de branch de trabalho.
+      # O checkout com fetch-depth 0 já traz origin/main; sem credenciais persistidas,
+      # um novo fetch falharia num repositório privado.
+      - name: Tag está na main
+        if: github.event_name == 'push'
+        run: git merge-base --is-ancestor HEAD origin/main
+      # Falha cedo se o CHANGELOG não tem a seção da versão: as notas saem dele.
+      - name: Notas do CHANGELOG
+        env:
+          VERSAO: ${{ steps.versao.outputs.versao }}
+        run: scripts/extrair-notas.sh "$VERSAO" > /dev/null
+
+  ci:
+    name: CI
+    needs: validar
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  imagem:
+    name: Imagem Docker
+    needs: [validar, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSAO: ${{ needs.validar.outputs.versao }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tags
+        run: |
+          base=ghcr.io/bcosta19/lab-carga
+          curto=$(git rev-parse --short=7 HEAD)
+          {
+            echo "tags<<FIM"
+            echo "$base:$VERSAO"
+            echo "$base:${VERSAO%.*}"
+            echo "$base:sha-$curto"
+            echo "FIM"
+            echo "data=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          # Plataforma única: o host de deploy é amd64. Ampliar exige QEMU ou builders nativos.
+          platforms: linux/amd64
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            VERSAO=${{ env.VERSAO }}
+            COMMIT=${{ github.sha }}
+            DATA=${{ steps.tags.outputs.data }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  binarios:
+    name: Binários
+    needs: [validar, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      VERSAO: ${{ needs.validar.outputs.versao }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Painel
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Empacotar
+        run: scripts/empacotar.sh "$VERSAO" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lab-carga-v${{ env.VERSAO }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  rascunho:
+    name: Rascunho da release
+    needs: [validar, imagem, binarios]
+    # Sem push não há tag no GitHub para virar release.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSAO: ${{ needs.validar.outputs.versao }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lab-carga-v${{ env.VERSAO }}
+          path: dist
+      - name: Criar rascunho
+        run: |
+          tag="v$VERSAO"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::a release $tag já existe"
+            exit 1
+          fi
+          scripts/extrair-notas.sh "$VERSAO" > notas.md
+          # Rascunho: a publicação é manual, e é ela que dispara o deploy.
+          gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --draft \
+            --title "$tag" \
+            --notes-file notas.md \
+            "dist/lab-carga-v${VERSAO}-linux-amd64.tar.gz" \
+            "dist/lab-carga-v${VERSAO}-linux-arm64.tar.gz" \
+            dist/checksums.txt

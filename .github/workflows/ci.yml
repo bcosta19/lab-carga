@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Chamado pelo release.yml antes de empacotar: a versão só sai se o CI passar.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Formatação
+        run: |
+          arquivos=$(gofmt -l .)
+          if [ -n "$arquivos" ]; then
+            echo "arquivos sem gofmt:" >&2
+            echo "$arquivos" >&2
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go test ./...
+
+  painel:
+    name: Painel
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # --frozen-lockfile: o bun.lock é a fonte das versões; divergência quebra o build.
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+
+  imagem:
+    name: Imagem Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Construir
+        run: |
+          docker build \
+            --build-arg VERSAO=ci \
+            --build-arg COMMIT="$GITHUB_SHA" \
+            --build-arg DATA="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -t lab-carga:ci .
+      # Smoke: o binário sobe e responde antes de qualquer release.
+      - name: Smoke
+        run: docker run --rm lab-carga:ci versao
+
+  shell:
+    name: Shell
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck construir.sh scripts/*.sh
